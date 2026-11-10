@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import aboutContent from '../assets/about.md?raw';
@@ -20,23 +20,51 @@ const TABS = [
     { key: 'about', label: 'ABOUT ME' },
 ];
 
+// Tab, filters and scroll position, remembered per history entry, so going back from a spotting
+// lands where you left off
+function readView(key) {
+    try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+}
+
+// the first page of a visit always has the key "default"; a fresh visit (not a refresh or back) starts at the top
+try {
+    if (performance.getEntriesByType('navigation')[0]?.type === 'navigate') sessionStorage.removeItem('galleryView:default');
+} catch { /* nothing to forget */ }
+
 export default function Gallery() {
+    const viewKey = `galleryView:${useLocation().key}`;
+    const [saved] = useState(() => readView(viewKey));
     const [spottings, setSpottings] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [activeTab, setActiveTab] = useState('gallery');
+    const [activeTab, setActiveTab] = useState(saved?.tab || 'gallery');
     // kept in the address (?q=qantas), so it survives going back from a spotting and can be shared
     const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
     const [showFilter, setShowFilter] = useState(false);
-    const [filters, setFilters] = useState(EMPTY_FILTERS);
+    const [filters, setFilters] = useState(saved?.filters || EMPTY_FILTERS);
     const [showBackToTop, setShowBackToTop] = useState(false);
+    const view = useRef({ tab: activeTab, filters, y: saved?.y || 0 });
+
+    const saveView = useCallback((changes) => {
+        Object.assign(view.current, changes);
+        try { sessionStorage.setItem(viewKey, JSON.stringify(view.current)); } catch { /* not remembered */ }
+    }, [viewKey]);
+
+    useEffect(() => { saveView({ tab: activeTab, filters }); }, [activeTab, filters, saveView]);
 
     useEffect(() => {
+        if (loading) return;
         const handleScroll = () => {
             setShowBackToTop(window.scrollY > 200);
+            saveView({ y: window.scrollY });
         };
         window.addEventListener('scroll', handleScroll);
         return () => window.removeEventListener('scroll', handleScroll);
-    }, []);
+    }, [loading, saveView]);
+
+    // once the spottings are in, the page is tall enough to go back to where it was
+    useEffect(() => {
+        if (!loading && saved?.y) window.scrollTo({ top: saved.y });
+    }, [loading, saved]);
 
     useEffect(() => {
         const url = new URL(window.location.href);

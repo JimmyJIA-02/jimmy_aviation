@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import api from '../api/axios';
 import GateDisplay from '../components/GateDisplay';
 
@@ -22,8 +22,11 @@ export default function SpottingDetail() {
     const [loading, setLoading] = useState(true);
     const [liked, setLiked] = useState(false);
     const isMobile = useIsMobile();
+    // opened from within the site: go back in history (keeps the gallery's place); opened from a link: go home
+    const cameFromSite = useLocation().key !== 'default';
 
     useEffect(() => {
+        window.scrollTo({ top: 0 });
         api.get(`/spotting/${id}`)
             .then(res => setSpotting(res.data))
             .catch(() => navigate('/'))
@@ -67,7 +70,7 @@ export default function SpottingDetail() {
                 justifyContent: 'space-between',
             }}>
                 <button
-                    onClick={() => navigate('/')}
+                    onClick={() => cameFromSite ? navigate(-1) : navigate('/')}
                     style={{
                         background: 'none', border: 'none', cursor: 'pointer',
                         fontSize: isMobile ? '14px' : '15px', color: '#333', fontWeight: 500,
