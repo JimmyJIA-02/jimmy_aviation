@@ -1,9 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import useBackState, { readEntry, writeEntry } from '../utils/useBackState';
-import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
-import aboutContent from '../assets/about.md?raw';
+import AboutTail from '../components/AboutTail';
+import { ABOUT_ITEMS } from '../assets/aboutItems';
 
 
 import api from '../api/axios';
@@ -174,75 +173,7 @@ export default function Gallery() {
         return page(
             <div style={{ minHeight: '100vh', fontFamily: "'DM Sans', sans-serif" }}>
                 <NavBar activeTab={activeTab} setActiveTab={setActiveTab} />
-                <div style={{
-                    maxWidth: '720px', margin: '60px auto', padding: '0 24px',
-                    lineHeight: '1.8', color: '#333', fontSize: '16px',
-                }}>
-                    <div style={{
-                        float: 'right',
-                        marginLeft: '32px',
-                        marginBottom: '16px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '12px',
-                    }}>
-                        <img
-                            src="/aboutme.PNG"
-                            alt="Jimmy"
-                            style={{
-                                width: '160px',
-                                height: '160px',
-                                borderRadius: '50%',
-                                objectFit: 'cover',
-                                border: '3px solid #eee',
-                            }}
-                        />
-                        <div style={{ display: 'flex', gap: '50px' }}>
-                            <a href="https://www.instagram.com/jimmyjia02/" target="_blank" rel="noopener noreferrer">
-                                <img src="/instagram.png" alt="Instagram" style={{ width: '28px', height: '28px', transition: 'opacity 0.2s', opacity: 0.6 }} onMouseEnter={(e) => e.currentTarget.style.opacity = 1} onMouseLeave={(e) => e.currentTarget.style.opacity = 0.6} />
-                            </a>
-                            <a href="https://www.linkedin.com/in/jianing-jia" target="_blank" rel="noopener noreferrer">
-                                <img src="/linkedin.png" alt="LinkedIn" style={{ width: '28px', height: '28px', transition: 'opacity 0.2s', opacity: 0.6 }} onMouseEnter={(e) => e.currentTarget.style.opacity = 1} onMouseLeave={(e) => e.currentTarget.style.opacity = 0.6} />
-                            </a>
-                            <a href="https://www.jetphotos.com/photographer/537489" target="_blank" rel="noopener noreferrer">
-                                <img src="/jp.png" alt="JetPhotos" style={{ width: '28px', height: '28px', transition: 'opacity 0.2s', opacity: 0.6 }} onMouseEnter={(e) => e.currentTarget.style.opacity = 1} onMouseLeave={(e) => e.currentTarget.style.opacity = 0.6} />
-                            </a>
-                        </div>
-                    </div>
-                    <ReactMarkdown rehypePlugins={[rehypeRaw]}
-                        components={{
-                            h1: ({ children }) => <h1 style={{ fontSize: '32px', fontWeight: 700, marginBottom: '16px', letterSpacing: '-0.5px', color: '#1a1a1a' }}>{children}</h1>,
-                            h2: ({ children }) => <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '12px', marginTop: '32px', letterSpacing: '-0.3px', color: '#1a1a1a' }}>{children}</h2>,
-                            h3: ({ children }) => <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '8px', marginTop: '24px', color: '#333' }}>{children}</h3>,
-                            p: ({ children }) => <p style={{ marginBottom: '16px', lineHeight: '1.8' }}>{children}</p>,
-                            a: ({ href, children }) => <a href={href} style={{ color: '#2a6cb6', textDecoration: 'none' }} target="_blank" rel="noopener noreferrer">{children}</a>,
-                            ul: ({ children }) => <ul style={{ marginBottom: '16px', paddingLeft: '24px' }}>{children}</ul>,
-                            li: ({ children }) => <li style={{ marginBottom: '6px' }}>{children}</li>,
-                            img: ({ src, alt }) => <img src={src} alt={alt} style={{ maxWidth: '100%', borderRadius: '8px', margin: '16px 0' }} />,
-                            blockquote: ({ children }) => <blockquote style={{ borderLeft: '3px solid #ddd', paddingLeft: '16px', color: '#666', margin: '16px 0', fontStyle: 'italic' }}>{children}</blockquote>,
-                        }}
-                    >
-                        {aboutContent}
-                    </ReactMarkdown>
-                    <div style={{
-                        display: 'flex',
-                        gap: '16px',
-                        marginTop: '32px',
-                        justifyContent: 'center',
-                    }}>
-                        <img src="/adb.png" alt="" style={{
-                            borderRadius: '8px',
-                            objectFit: 'cover',
-                            height: '100px',
-                        }} />
-                        <img src="/fr24.png" alt="" style={{
-                            borderRadius: '8px',
-                            objectFit: 'cover',
-                            height: '100px',
-                        }} />
-                    </div>
-                </div>
+                <AboutTail items={ABOUT_ITEMS} />
                 <footer style={{
                     textAlign: 'center',
                     padding: '48px 24px 32px',
