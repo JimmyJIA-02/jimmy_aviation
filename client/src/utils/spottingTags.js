@@ -6,4 +6,8 @@ export const SPOTTING_TAGS = [
     { key: 'business-jet', label: 'Business jet', icon: '💼' },
 ];
 
-export const tagInfo = (key) => SPOTTING_TAGS.find(t => t.key === key);
+// Not ticked on the form: a spotting has it when it's in an album. Picking it in the gallery's filter
+// shows albums as whole cards
+export const ALBUM_TAG = { key: 'album', label: 'Album', icon: '🎞️' };
+
+export const tagInfo = (key) => (key === ALBUM_TAG.key ? ALBUM_TAG : SPOTTING_TAGS.find(t => t.key === key));

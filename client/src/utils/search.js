@@ -30,3 +30,6 @@ export const queryWords = (query) => query.split(/\s+/).map(normalize).filter(Bo
 
 // every word must be found in some field ("qantas a380": an A380 that is also Qantas)
 export const matchesQuery = (fields, words) => words.every(word => fields.some(field => field.includes(word)));
+
+// albums are found by their name only
+export const albumMatches = (album, words) => matchesQuery([normalize(album.name)], words);

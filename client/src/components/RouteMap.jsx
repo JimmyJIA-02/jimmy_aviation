@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import * as d3 from 'd3';
 import * as topojson from 'topojson-client';
 import api from '../api/axios';
+import useBackState from '../utils/useBackState';
 import { geocodeCity } from '../utils/geocode';
 import { useAirlineLogo, airlineLogoUrl } from '../utils/airlineBrand';
 
@@ -323,12 +324,13 @@ export default function RouteMap({ spottings }) {
     const model = useMemo(() => buildModel(spottings, places), [spottings, places]);
 
     const [hover, setHover] = useState(null);
-    const [selected, setSelected] = useState(null);
+    // the picked route and opened stack come back when returning from a spotting
+    const [selected, setSelected] = useBackState('route', null);
     const [size, setSize] = useState({ width: 0, height: 0 });
     const [world, setWorld] = useState(null);
     const [hint, setHint] = useState(false);
     // the stack opened on the selected route; ignored once another route is picked
-    const [openGroup, setOpenGroup] = useState(null);
+    const [openGroup, setOpenGroup] = useBackState('routeGroup', null);
     const active = hover || selected;
 
     const cardRef = useRef(null);
@@ -435,7 +437,7 @@ export default function RouteMap({ spottings }) {
         });
         updateScaled(svg, v, model, latest.current.active);
         applyHighlight(svg, model, latest.current.active);
-    }, [model, size]);
+    }, [model, size, setSelected, setOpenGroup]);
 
     // highlight + a small plane gliding along the route into the airport where it was spotted
     useEffect(() => {
@@ -471,7 +473,11 @@ export default function RouteMap({ spottings }) {
         };
     }, [active, model]);
 
+    // on a phone, picking a route scrolls to its spottings; a route brought back by going back doesn't
+    const lastSelected = useRef(selected);
     useEffect(() => {
+        if (selected === lastSelected.current) return;
+        lastSelected.current = selected;
         if (selected && isMobile) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, [selected, isMobile]);
 

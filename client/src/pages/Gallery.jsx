@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
-import aboutContent from '../assets/about.md?raw';
+import { useNavigate, useLocation } from 'react-router-dom';
+import useBackState, { readEntry, writeEntry } from '../utils/useBackState';
+import AboutTail from '../components/AboutTail';
+import { ABOUT_ITEMS } from '../assets/aboutItems';
 
 
 import api from '../api/axios';
@@ -10,9 +10,10 @@ import RouteMap from '../components/RouteMap';
 import SkyBackground from '../components/SkyBackground';
 import SpottingLocations from '../components/SpottingLocations';
 import { FilterSheet, ActiveFilters } from '../components/GalleryFilters';
-import { EMPTY_FILTERS, facetRows, passes } from '../utils/galleryFilters';
-import { tagInfo } from '../utils/spottingTags';
-import { searchFields, queryWords, matchesQuery } from '../utils/search';
+import { EMPTY_FILTERS, facetRows, passes, hasFilters } from '../utils/galleryFilters';
+import { searchFields, queryWords, matchesQuery, albumMatches } from '../utils/search';
+import SpottingCard from '../components/SpottingCard';
+import AlbumCard from '../components/AlbumCard';
 
 const TABS = [
     { key: 'gallery', label: 'GALLERY' },
@@ -21,22 +22,55 @@ const TABS = [
 ];
 
 export default function Gallery() {
+    const location = useLocation();
+    const navigate = useNavigate();
     const [spottings, setSpottings] = useState([]);
+    const [albums, setAlbums] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [activeTab, setActiveTab] = useState('gallery');
-    // kept in the address (?q=qantas), so it survives going back from a spotting and can be shared
-    const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
+    // tab, search and filters belong to this step in the history, so going back brings them back
+    const [activeTab, setActiveTab] = useBackState('tab', 'gallery');
+    // also kept in the address (?q=qantas), so it can be shared
+    const [search, setSearch] = useBackState('search', new URLSearchParams(location.search).get('q') || '');
     const [showFilter, setShowFilter] = useState(false);
-    const [filters, setFilters] = useState(EMPTY_FILTERS);
+    const [filters, setFilters] = useBackState('filters', EMPTY_FILTERS);
     const [showBackToTop, setShowBackToTop] = useState(false);
 
+    // where this step was scrolled to; read as soon as the step changes, before anything scrolls
+    const restoreY = useMemo(() => readEntry(location.key, 'y') || 0, [location.key]);
+
     useEffect(() => {
+        if (loading) return;
         const handleScroll = () => {
             setShowBackToTop(window.scrollY > 200);
+            writeEntry(location.key, 'y', window.scrollY);
         };
         window.addEventListener('scroll', handleScroll);
         return () => window.removeEventListener('scroll', handleScroll);
-    }, []);
+    }, [loading, location.key]);
+
+    // once the spottings are in, and on every step back or forward. The logbook's boards and map fill in
+    // after that, so keep trying while the page grows, until it gets there, 3 s pass or the visitor scrolls
+    useEffect(() => {
+        if (loading) return;
+        window.scrollTo({ top: restoreY });
+        if (!restoreY) return;
+        // checked every frame: body is height 100% in index.css, so its size doesn't show the page growing
+        let frame;
+        const until = performance.now() + 3000;
+        const retry = () => {
+            if (Math.abs(window.scrollY - restoreY) <= 1 || performance.now() > until) return;
+            window.scrollTo({ top: restoreY });
+            frame = requestAnimationFrame(retry);
+        };
+        frame = requestAnimationFrame(retry);
+        const stop = () => cancelAnimationFrame(frame);
+        const userEvents = ['wheel', 'touchstart', 'keydown'];
+        userEvents.forEach(e => window.addEventListener(e, stop, { once: true }));
+        return () => {
+            stop();
+            userEvents.forEach(e => window.removeEventListener(e, stop));
+        };
+    }, [loading, restoreY]);
 
     useEffect(() => {
         const url = new URL(window.location.href);
@@ -46,8 +80,12 @@ export default function Gallery() {
     }, [search]);
 
     useEffect(() => {
-        api.get('/spotting/all')
-            .then(res => setSpottings(res.data))
+        // albums are extra: without them the gallery still works, just with every photo on its own
+        Promise.all([api.get('/spotting/all'), api.get('/albums').catch(() => ({ data: [] }))])
+            .then(([spottingsRes, albumsRes]) => {
+                setSpottings(spottingsRes.data);
+                setAlbums(albumsRes.data);
+            })
             .catch(err => console.error('Failed to fetch', err))
             .finally(() => setLoading(false));
     }, []);
@@ -63,11 +101,6 @@ export default function Gallery() {
         }
     };
 
-    const getPhotoUrl = (url) => {
-        if (!url) return null;
-        return url.startsWith('/api') ? url : `/api/photo/${url}`;
-    };
-
     const searchable = useMemo(() => spottings.map(s => ({ spotting: s, fields: searchFields(s) })), [spottings]);
 
     // the filter counts follow the search, so they always match what the grid can show
@@ -78,15 +111,54 @@ export default function Gallery() {
             .map(({ spotting }) => spotting));
     }, [searchable, search]);
 
-    const filtered = rows
-        .filter(row => passes(row, filters))
-        .map(row => row.spotting)
-        .sort((a, b) => (b.spotDate || '').localeCompare(a.spotDate || ''));
+    // each album's spottings, newest first; albums with none aren't shown
+    const albumSpottings = useMemo(() => {
+        const byAlbum = new Map(albums.map(a => [a.id, []]));
+        for (const s of spottings) byAlbum.get(s.albumId)?.push(s);
+        for (const list of byAlbum.values()) list.sort((a, b) => (b.spotDate || '').localeCompare(a.spotDate || ''));
+        return byAlbum;
+    }, [albums, spottings]);
+    const albumName = (id) => albums.find(a => a.id === id)?.name;
 
+    // What the grid shows, as { spotting } or { album }, newest first:
+    // - nothing searched or filtered: albums as one card each, their photos not on their own
+    // - Album picked in the filter: only albums, found by name; the other filters keep albums with a matching photo
+    // - otherwise: matching photos one by one (album ones too), plus albums whose name matches the search
+    const items = useMemo(() => {
+        const words = queryWords(search);
+        const matched = rows.filter(row => passes(row, filters)).map(row => row.spotting);
+        const albumPicked = filters.tag.includes('album');
+        const otherFilters = { ...filters, tag: filters.tag.filter(t => t !== 'album') };
+        // an album with a photo passing the filters other than Album (the search is about its name)
+        const albumPasses = (album) => facetRows(albumSpottings.get(album.id)).some(row => passes(row, otherFilters));
+        const shownAlbums = albums.filter(a => albumSpottings.get(a.id)?.length);
+
+        let list;
+        if (!words.length && !hasFilters(filters)) {
+            list = [
+                ...spottings.filter(s => !albumSpottings.has(s.albumId)).map(spotting => ({ spotting })),
+                ...shownAlbums.map(album => ({ album })),
+            ];
+        } else if (albumPicked) {
+            list = [
+                // photos outside albums that another picked category brought in (Album or Cargo)
+                ...matched.filter(s => !albumSpottings.has(s.albumId)).map(spotting => ({ spotting })),
+                ...shownAlbums.filter(a => albumMatches(a, words) && albumPasses(a)).map(album => ({ album })),
+            ];
+        } else {
+            list = [
+                ...matched.map(spotting => ({ spotting })),
+                ...(words.length ? shownAlbums.filter(a => albumMatches(a, words) && albumPasses(a)).map(album => ({ album })) : []),
+            ];
+        }
+        const dateOf = (item) => (item.album ? albumSpottings.get(item.album.id)[0].spotDate : item.spotting.spotDate) || '';
+        return list.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
+    }, [rows, filters, search, spottings, albums, albumSpottings]);
+    const browsing = !search.trim() && !hasFilters(filters);
+
+    // a step of its own in the history, so back returns to Spotted At
     const openAirport = (iata) => {
-        setFilters({ ...EMPTY_FILTERS, at: [iata] });
-        setActiveTab('gallery');
-        window.scrollTo({ top: 0 });
+        navigate({ search: location.search }, { state: { tab: 'gallery', filters: { ...EMPTY_FILTERS, at: [iata] } } });
     };
 
     const closeFilter = useCallback(() => setShowFilter(false), []);
@@ -101,75 +173,7 @@ export default function Gallery() {
         return page(
             <div style={{ minHeight: '100vh', fontFamily: "'DM Sans', sans-serif" }}>
                 <NavBar activeTab={activeTab} setActiveTab={setActiveTab} />
-                <div style={{
-                    maxWidth: '720px', margin: '60px auto', padding: '0 24px',
-                    lineHeight: '1.8', color: '#333', fontSize: '16px',
-                }}>
-                    <div style={{
-                        float: 'right',
-                        marginLeft: '32px',
-                        marginBottom: '16px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '12px',
-                    }}>
-                        <img
-                            src="/aboutme.PNG"
-                            alt="Jimmy"
-                            style={{
-                                width: '160px',
-                                height: '160px',
-                                borderRadius: '50%',
-                                objectFit: 'cover',
-                                border: '3px solid #eee',
-                            }}
-                        />
-                        <div style={{ display: 'flex', gap: '50px' }}>
-                            <a href="https://www.instagram.com/jimmyjia02/" target="_blank" rel="noopener noreferrer">
-                                <img src="/instagram.png" alt="Instagram" style={{ width: '28px', height: '28px', transition: 'opacity 0.2s', opacity: 0.6 }} onMouseEnter={(e) => e.currentTarget.style.opacity = 1} onMouseLeave={(e) => e.currentTarget.style.opacity = 0.6} />
-                            </a>
-                            <a href="https://www.linkedin.com/in/jianing-jia" target="_blank" rel="noopener noreferrer">
-                                <img src="/linkedin.png" alt="LinkedIn" style={{ width: '28px', height: '28px', transition: 'opacity 0.2s', opacity: 0.6 }} onMouseEnter={(e) => e.currentTarget.style.opacity = 1} onMouseLeave={(e) => e.currentTarget.style.opacity = 0.6} />
-                            </a>
-                            <a href="https://www.jetphotos.com/photographer/537489" target="_blank" rel="noopener noreferrer">
-                                <img src="/jp.png" alt="JetPhotos" style={{ width: '28px', height: '28px', transition: 'opacity 0.2s', opacity: 0.6 }} onMouseEnter={(e) => e.currentTarget.style.opacity = 1} onMouseLeave={(e) => e.currentTarget.style.opacity = 0.6} />
-                            </a>
-                        </div>
-                    </div>
-                    <ReactMarkdown rehypePlugins={[rehypeRaw]}
-                        components={{
-                            h1: ({ children }) => <h1 style={{ fontSize: '32px', fontWeight: 700, marginBottom: '16px', letterSpacing: '-0.5px', color: '#1a1a1a' }}>{children}</h1>,
-                            h2: ({ children }) => <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '12px', marginTop: '32px', letterSpacing: '-0.3px', color: '#1a1a1a' }}>{children}</h2>,
-                            h3: ({ children }) => <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '8px', marginTop: '24px', color: '#333' }}>{children}</h3>,
-                            p: ({ children }) => <p style={{ marginBottom: '16px', lineHeight: '1.8' }}>{children}</p>,
-                            a: ({ href, children }) => <a href={href} style={{ color: '#2a6cb6', textDecoration: 'none' }} target="_blank" rel="noopener noreferrer">{children}</a>,
-                            ul: ({ children }) => <ul style={{ marginBottom: '16px', paddingLeft: '24px' }}>{children}</ul>,
-                            li: ({ children }) => <li style={{ marginBottom: '6px' }}>{children}</li>,
-                            img: ({ src, alt }) => <img src={src} alt={alt} style={{ maxWidth: '100%', borderRadius: '8px', margin: '16px 0' }} />,
-                            blockquote: ({ children }) => <blockquote style={{ borderLeft: '3px solid #ddd', paddingLeft: '16px', color: '#666', margin: '16px 0', fontStyle: 'italic' }}>{children}</blockquote>,
-                        }}
-                    >
-                        {aboutContent}
-                    </ReactMarkdown>
-                    <div style={{
-                        display: 'flex',
-                        gap: '16px',
-                        marginTop: '32px',
-                        justifyContent: 'center',
-                    }}>
-                        <img src="/adb.png" alt="" style={{
-                            borderRadius: '8px',
-                            objectFit: 'cover',
-                            height: '100px',
-                        }} />
-                        <img src="/fr24.png" alt="" style={{
-                            borderRadius: '8px',
-                            objectFit: 'cover',
-                            height: '100px',
-                        }} />
-                    </div>
-                </div>
+                <AboutTail items={ABOUT_ITEMS} />
                 <footer style={{
                     textAlign: 'center',
                     padding: '48px 24px 32px',
@@ -281,9 +285,9 @@ export default function Gallery() {
                 </div>
             </div>
 
-            <ActiveFilters filters={filters} onChange={setFilters} shown={filtered.length} total={spottings.length} />
+            <ActiveFilters filters={filters} onChange={setFilters} shown={items.length} total={spottings.length} />
             <FilterSheet open={showFilter} onClose={closeFilter} rows={rows} filters={filters}
-                onChange={setFilters} resultCount={filtered.length} />
+                onChange={setFilters} resultCount={items.length} />
 
             {/* Card grid */}
             <div style={{
@@ -291,7 +295,7 @@ export default function Gallery() {
             }}>
                 {loading ? (
                     <p style={{ textAlign: 'center', color: '#888', padding: '60px 0' }}>Loading...</p>
-                ) : filtered.length === 0 ? (
+                ) : items.length === 0 ? (
                     <p style={{ textAlign: 'center', color: '#888', padding: '60px 0', fontSize: '15px' }}>
                         {search || hasActiveFilters ? 'No spottings match your filters.' : 'No spottings yet.'}
                     </p>
@@ -301,8 +305,12 @@ export default function Gallery() {
                         gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
                         gap: '20px',
                     }}>
-                        {filtered.map(s => (
-                            <SpottingCard key={s.id} spotting={s} onLike={handleLike} getPhotoUrl={getPhotoUrl} />
+                        {items.map(({ spotting, album }) => album ? (
+                            <AlbumCard key={album.id} album={album} spottings={albumSpottings.get(album.id)} />
+                        ) : (
+                            // a photo from an album, brought out by a search or filter, says which album
+                            <SpottingCard key={spotting.id} spotting={spotting} onLike={handleLike}
+                                albumName={browsing ? null : albumName(spotting.albumId)} />
                         ))}
                     </div>
                 )}
@@ -318,11 +326,12 @@ export default function Gallery() {
                         width: '44px',
                         height: '44px',
                         borderRadius: '50%',
-                        background: '#1a1a2e',
-                        color: '#fff',
+                        background: '#ffffff',
+                        color: '#000000',
                         border: 'none',
                         cursor: 'pointer',
                         fontSize: '20px',
+                        fontWeight: 'bold',
                         boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
                         display: 'flex',
                         alignItems: 'center',
@@ -381,99 +390,5 @@ function NavBar({ activeTab, setActiveTab }) {
                 </button>
             ))}
         </nav>
-    );
-}
-
-function SpottingCard({ spotting, onLike, getPhotoUrl }) {
-    const navigate = useNavigate();
-    const photoUrl = getPhotoUrl(spotting.photoUrl);
-
-    return (
-        <div style={{
-            background: '#fff',
-            borderRadius: '10px',
-            border: '1px solid #eee',
-            overflow: 'hidden',
-            transition: 'box-shadow 0.2s',
-            cursor: 'default',
-        }}
-            onClick={() => navigate(`/spotting/${spotting.id}`)}
-            onMouseEnter={(e) => e.currentTarget.style.boxShadow = '0 4px 16px rgba(0,0,0,0.08)'}
-            onMouseLeave={(e) => e.currentTarget.style.boxShadow = 'none'}
-        >
-            {/* Photo */}
-            <div style={{
-                width: '100%',
-                aspectRatio: '16 / 9',
-                background: '#f0f0f0',
-                overflow: 'hidden',
-                position: 'relative',
-            }}>
-                {/* categories, e.g. "🎨 Special livery" */}
-                {spotting.tags?.length > 0 && (
-                    <div style={{
-                        position: 'absolute', left: '8px', bottom: '8px', right: '8px',
-                        display: 'flex', flexWrap: 'wrap', gap: '4px', pointerEvents: 'none',
-                    }}>
-                        {spotting.tags.map(key => tagInfo(key)).filter(Boolean).map(tag => (
-                            <span key={tag.key} style={{
-                                fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '999px',
-                                background: 'rgba(255,255,255,0.92)', color: '#1a1a2e',
-                            }}>{tag.icon} {tag.label}</span>
-                        ))}
-                    </div>
-                )}
-                {photoUrl ? (
-                    <img
-                        src={photoUrl}
-                        alt={spotting.registration}
-                        loading="lazy"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    />
-                ) : (
-                    <div style={{
-                        width: '100%', height: '100%',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        color: '#ccc', fontSize: '40px',
-                    }}>📷</div>
-                )}
-            </div>
-
-            {/* Details */}
-            <div style={{ padding: '14px 16px' }}>
-                <div style={{
-                    display: 'flex', justifyContent: 'space-between',
-                    alignItems: 'center', marginBottom: '6px',
-                }}>
-                    <span style={{ fontWeight: 700, fontSize: '14px', color: '#1a1a1a' }}>
-                        {spotting.registration || '—'}
-                    </span>
-                    <span style={{ fontSize: '13px', color: '#555', fontWeight: 500 }}>
-                        {spotting.airline?.airlineName || '—'}
-                    </span>
-                </div>
-
-                <div style={{
-                    display: 'flex', justifyContent: 'space-between',
-                    alignItems: 'center',
-                }}>
-                    <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                        <button
-                            onClick={() => onLike(spotting.id)}
-                            style={{
-                                background: 'none', border: 'none', cursor: 'pointer',
-                                padding: 0, display: 'flex', alignItems: 'center', gap: '4px',
-                                color: '#666', fontSize: '13px',
-                            }}
-                        >
-                            👍 {spotting.likes || 0}
-                        </button>
-                    </div>
-                    <span style={{ fontSize: '13px', color: '#555' }}>
-                        {spotting.aircraft?.typeName || '—'}
-                    </span>
-                </div>
-            </div>
-        </div>
     );
 }

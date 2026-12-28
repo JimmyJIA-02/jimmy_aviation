@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import * as d3 from 'd3';
 import * as topojson from 'topojson-client';
 import api from '../api/axios';
+import useBackState from '../utils/useBackState';
 import { flagUrl } from '../utils/geo';
 
 const NAVY = '#1a1a2e';
@@ -276,7 +277,8 @@ function AirportCard({ airport, onOpen }) {
 export default function SpottingLocations({ onOpenAirport }) {
     const isMobile = useIsMobile();
     const [locations, setLocations] = useState(null);
-    const [selected, setSelected] = useState(null);
+    // the opened country comes back when returning from its airport's spottings
+    const [selected, setSelected] = useBackState('country', null);
 
     useEffect(() => {
         api.get('/locations')
@@ -307,7 +309,7 @@ export default function SpottingLocations({ onOpenAirport }) {
         const onKey = (e) => { if (e.key === 'Escape') setSelected(null); };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [selected]);
+    }, [selected, setSelected]);
 
     if (locations === null) {
         return <p style={{ color: '#888', fontSize: '14px', marginBottom: '32px' }}>Loading locations...</p>;

@@ -5,7 +5,7 @@ import { continentOf } from './geo';
 // An airline country also counts towards its continent, kept as "C:<continent>" so a whole continent
 // can be picked as one.
 export const FACETS = {
-    tag: s => [...(s.tags || [])],
+    tag: s => [...(s.tags || []), ...(s.albumId ? ['album'] : [])],
     aircraft: s => s.aircraft?.icaoCode ? [s.aircraft.icaoCode] : [],
     airline: s => {
         const code = s.airline?.countryCode;

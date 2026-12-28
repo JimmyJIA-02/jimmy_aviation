@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { SPOTTING_TAGS, tagInfo } from '../utils/spottingTags';
+import { SPOTTING_TAGS, ALBUM_TAG, tagInfo } from '../utils/spottingTags';
 import { continentName, countryName, flagUrl, continentOf } from '../utils/geo';
 import { EMPTY_FILTERS, facetCounts, toggleCountry, toggleContinent } from '../utils/galleryFilters';
 
@@ -96,7 +96,7 @@ export function FilterSheet({ open, onClose, rows, filters, onChange, resultCoun
     );
 
     const usedTags = listed('tag');
-    const tags = SPOTTING_TAGS.filter(t => usedTags.includes(t.key));
+    const tags = [...SPOTTING_TAGS, ALBUM_TAG].filter(t => usedTags.includes(t.key));
     const aircraft = listed('aircraft');
     const airports = listed('at');
 

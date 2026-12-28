@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import api from '../api/axios';
 import GateDisplay from '../components/GateDisplay';
 
@@ -21,11 +21,21 @@ export default function SpottingDetail() {
     const [spotting, setSpotting] = useState(null);
     const [loading, setLoading] = useState(true);
     const [liked, setLiked] = useState(false);
+    const [album, setAlbum] = useState(null); // { id, name } of the album it's in
     const isMobile = useIsMobile();
+    // opened from within the site: go back in history (keeps the gallery's place); opened from a link: go home
+    const cameFromSite = useLocation().key !== 'default';
 
     useEffect(() => {
+        window.scrollTo({ top: 0 });
         api.get(`/spotting/${id}`)
-            .then(res => setSpotting(res.data))
+            .then(res => {
+                setSpotting(res.data);
+                // the album's name, for the "Part of album" link; no link if it can't be fetched
+                if (res.data.albumId) {
+                    api.get(`/albums/${res.data.albumId}`).then(a => setAlbum({ id: a.data.id, name: a.data.name })).catch(() => {});
+                }
+            })
             .catch(() => navigate('/'))
             .finally(() => setLoading(false));
     }, [id, navigate]);
@@ -55,6 +65,8 @@ export default function SpottingDetail() {
     if (!spotting) return null;
 
     const photoUrl = getPhotoUrl(spotting.photoUrl);
+    // only for this spotting's album (not one left over from the previous spotting)
+    const albumName = album && album.id === spotting.albumId ? album.name : null;
 
     return (
         <div style={{ minHeight: '100vh', fontFamily: "'DM Sans', sans-serif", background: '#fff' }}>
@@ -67,7 +79,7 @@ export default function SpottingDetail() {
                 justifyContent: 'space-between',
             }}>
                 <button
-                    onClick={() => navigate('/')}
+                    onClick={() => cameFromSite ? navigate(-1) : navigate('/')}
                     style={{
                         background: 'none', border: 'none', cursor: 'pointer',
                         fontSize: isMobile ? '14px' : '15px', color: '#333', fontWeight: 500,
@@ -113,6 +125,20 @@ export default function SpottingDetail() {
                             draggable={false}
                         />
                     </div>
+                )}
+
+                {/* the album it's in */}
+                {albumName && (
+                    <button onClick={() => navigate(`/album/${spotting.albumId}`)} style={{
+                        display: 'inline-flex', alignItems: 'center', gap: '8px', maxWidth: '100%',
+                        margin: isMobile ? '0 0 16px' : '-12px 0 24px', padding: '8px 14px', borderRadius: '999px',
+                        background: '#f3f4f8', border: 0, cursor: 'pointer', fontFamily: 'inherit',
+                        fontSize: isMobile ? '13px' : '14px', color: '#333',
+                    }}>
+                        🎞️ Part of album
+                        <b style={{ color: '#1a1a2e', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{albumName}</b>
+                        <span aria-hidden="true">→</span>
+                    </button>
                 )}
 
                 {/* Gate display */}
