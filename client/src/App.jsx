@@ -10,6 +10,7 @@ import Airports from './pages/Airports';
 import Albums from './pages/Albums';
 import Gallery from './pages/Gallery';
 import SpottingDetail from './pages/SpottingDetail';
+import AlbumPage from './pages/AlbumPage';
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
@@ -21,6 +22,7 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<Gallery />} />
       <Route path="/spotting/:id" element={<SpottingDetail />} />
+      <Route path="/album/:id" element={<AlbumPage />} />
       <Route path="/login" element={<Login />} />
       <Route path="/admin" element={
         <ProtectedRoute><AdminLayout /></ProtectedRoute>
