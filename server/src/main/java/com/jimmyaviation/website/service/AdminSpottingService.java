@@ -22,6 +22,7 @@ public class AdminSpottingService {
     private final FlightRepository flightRepository;
 
     private final PhotoService photoService;
+    private final AlbumService albumService;
     private final AirportInfoService airportInfoService;
 
     public Spotting createSpotting(
@@ -78,6 +79,7 @@ public class AdminSpottingService {
         Spotting spotting = spottingRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Spotting not found"));
         String url = spotting.getPhotoUrl();
+        albumService.photoDeleted(url);
         photoService.deletePhoto(url);
         // delete the spotting record
         spottingRepository.deleteById(id);
@@ -158,6 +160,7 @@ public class AdminSpottingService {
             spotting.setRegistration(updates.get("registration"));
         }
         if (updates.containsKey("photoUrl")) {
+            albumService.photoReplaced(spotting.getPhotoUrl(), updates.get("photoUrl"));
             spotting.setPhotoUrl(updates.get("photoUrl"));
         }
         if (updates.containsKey("notes")) {

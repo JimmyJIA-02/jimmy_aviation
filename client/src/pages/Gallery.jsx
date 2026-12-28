@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import useBackState, { readEntry, writeEntry } from '../utils/useBackState';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import aboutContent from '../assets/about.md?raw';
@@ -20,51 +21,55 @@ const TABS = [
     { key: 'about', label: 'ABOUT ME' },
 ];
 
-// Tab, filters and scroll position, remembered per history entry, so going back from a spotting
-// lands where you left off
-function readView(key) {
-    try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
-}
-
-// the first page of a visit always has the key "default"; a fresh visit (not a refresh or back) starts at the top
-try {
-    if (performance.getEntriesByType('navigation')[0]?.type === 'navigate') sessionStorage.removeItem('galleryView:default');
-} catch { /* nothing to forget */ }
-
 export default function Gallery() {
-    const viewKey = `galleryView:${useLocation().key}`;
-    const [saved] = useState(() => readView(viewKey));
+    const location = useLocation();
+    const navigate = useNavigate();
     const [spottings, setSpottings] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [activeTab, setActiveTab] = useState(saved?.tab || 'gallery');
-    // kept in the address (?q=qantas), so it survives going back from a spotting and can be shared
-    const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
+    // tab, search and filters belong to this step in the history, so going back brings them back
+    const [activeTab, setActiveTab] = useBackState('tab', 'gallery');
+    // also kept in the address (?q=qantas), so it can be shared
+    const [search, setSearch] = useBackState('search', new URLSearchParams(location.search).get('q') || '');
     const [showFilter, setShowFilter] = useState(false);
-    const [filters, setFilters] = useState(saved?.filters || EMPTY_FILTERS);
+    const [filters, setFilters] = useBackState('filters', EMPTY_FILTERS);
     const [showBackToTop, setShowBackToTop] = useState(false);
-    const view = useRef({ tab: activeTab, filters, y: saved?.y || 0 });
 
-    const saveView = useCallback((changes) => {
-        Object.assign(view.current, changes);
-        try { sessionStorage.setItem(viewKey, JSON.stringify(view.current)); } catch { /* not remembered */ }
-    }, [viewKey]);
-
-    useEffect(() => { saveView({ tab: activeTab, filters }); }, [activeTab, filters, saveView]);
+    // where this step was scrolled to; read as soon as the step changes, before anything scrolls
+    const restoreY = useMemo(() => readEntry(location.key, 'y') || 0, [location.key]);
 
     useEffect(() => {
         if (loading) return;
         const handleScroll = () => {
             setShowBackToTop(window.scrollY > 200);
-            saveView({ y: window.scrollY });
+            writeEntry(location.key, 'y', window.scrollY);
         };
         window.addEventListener('scroll', handleScroll);
         return () => window.removeEventListener('scroll', handleScroll);
-    }, [loading, saveView]);
+    }, [loading, location.key]);
 
-    // once the spottings are in, the page is tall enough to go back to where it was
+    // once the spottings are in, and on every step back or forward. The logbook's boards and map fill in
+    // after that, so keep trying while the page grows, until it gets there, 3 s pass or the visitor scrolls
     useEffect(() => {
-        if (!loading && saved?.y) window.scrollTo({ top: saved.y });
-    }, [loading, saved]);
+        if (loading) return;
+        window.scrollTo({ top: restoreY });
+        if (!restoreY) return;
+        // checked every frame: body is height 100% in index.css, so its size doesn't show the page growing
+        let frame;
+        const until = performance.now() + 3000;
+        const retry = () => {
+            if (Math.abs(window.scrollY - restoreY) <= 1 || performance.now() > until) return;
+            window.scrollTo({ top: restoreY });
+            frame = requestAnimationFrame(retry);
+        };
+        frame = requestAnimationFrame(retry);
+        const stop = () => cancelAnimationFrame(frame);
+        const userEvents = ['wheel', 'touchstart', 'keydown'];
+        userEvents.forEach(e => window.addEventListener(e, stop, { once: true }));
+        return () => {
+            stop();
+            userEvents.forEach(e => window.removeEventListener(e, stop));
+        };
+    }, [loading, restoreY]);
 
     useEffect(() => {
         const url = new URL(window.location.href);
@@ -111,10 +116,9 @@ export default function Gallery() {
         .map(row => row.spotting)
         .sort((a, b) => (b.spotDate || '').localeCompare(a.spotDate || ''));
 
+    // a step of its own in the history, so back returns to Spotted At
     const openAirport = (iata) => {
-        setFilters({ ...EMPTY_FILTERS, at: [iata] });
-        setActiveTab('gallery');
-        window.scrollTo({ top: 0 });
+        navigate({ search: location.search }, { state: { tab: 'gallery', filters: { ...EMPTY_FILTERS, at: [iata] } } });
     };
 
     const closeFilter = useCallback(() => setShowFilter(false), []);

@@ -7,6 +7,7 @@ import SpottingForm from './pages/SpottingForm';
 import Planner from './pages/Planner';
 import Statistics from './pages/Statistics';
 import Airports from './pages/Airports';
+import Albums from './pages/Albums';
 import Gallery from './pages/Gallery';
 import SpottingDetail from './pages/SpottingDetail';
 
@@ -29,6 +30,7 @@ function AppRoutes() {
         <Route path="planner" element={<Planner />} />
         <Route path="statistics" element={<Statistics />} />
         <Route path="airports" element={<Airports />} />
+        <Route path="albums" element={<Albums />} />
         <Route path="edit/:id" element={<SpottingForm />} />
       </Route>
       <Route path="*" element={<Navigate to="/" />} />

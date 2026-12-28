@@ -53,6 +53,10 @@ public class Spotting {
     @JoinColumn(name = "spot_location", nullable = false)
     private Airport spotLocation;
 
+    // the album it's in, if any (see Album); just the id, so a spotting's JSON stays flat
+    @Column(name = "album_id")
+    private UUID albumId;
+
     // categories ticked on the form, e.g. "cargo", "special-scheme" (see SpottingTags);
     // loaded for all spottings in one extra query rather than one per spotting
     @ElementCollection(fetch = FetchType.EAGER)
